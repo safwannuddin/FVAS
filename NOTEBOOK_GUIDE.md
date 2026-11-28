@@ -331,6 +331,74 @@ If the top probability is below a threshold, the gate refers the passenger to an
 | Data Preparation | 4 | `class_distribution_before_after_cleaning.png`, split table (4.2), `mean_image_per_class.png`, class-weight table (4.4), `augmentation_examples.png` |
 | Modelling | 5 | architecture summaries, `baseline_cnn_attempt1_history.png` + `baseline_cnn_history.png` (failed → fixed), `mobilenetv2_history.png`, `efficientnetb0_history.png`, validation selection table |
 | Evaluation | 6 | test score table, `confusion_matrices.png`, `per_class_f1.png`, size/speed table, e-gate metrics table, robustness table, `gradcam_examples.png`, `misclassified_examples.png`, `confidence_threshold.png`; model saving (6.9) |
-| Deployment | 6.10, 7 | `egate_demo_predictions.png`, `egate_check()` logic, threshold choice, image-quality check, human-in-the-loop |
+| Deployment | 6.10, 7, 8 | `deployment_architecture.png`, `app_proceed.png`, `app_action.png`, `app_officer.png`, `app_retake.png`, `egate_demo_predictions.png`, Section 8 points |
 
 All result tables are also saved as CSV in `models/` (`model_comparison.csv`, `egate_metrics.csv`, `per_class_f1.csv`, `confidence_threshold.csv`, plus each model's `*_history.csv`).
+
+---
+
+## Section 8: Flask app (deployment)
+
+The app lives in `app/` and uses the saved `models/best_model.keras`. It's a real deployment of the model trained in the notebook: no external AI service is involved.
+
+### How to run
+```bash
+conda activate fvas
+python app/app.py                      # then open http://127.0.0.1:5000
+python -m unittest app/test_app.py -v  # 10 tests
+```
+
+### Architecture (`figures/deployment_architecture.png`)
+`camera / browser → POST /predict → 1. read image → 2. quality check → 3. preprocess → 4. MobileNetV2 → 5. decision → JSON → gate display`
+- Optional **Grad-CAM** (`?explain=1`) for the officer view.
+- A **monitoring log** stores prediction metadata only, never images.
+
+### Files
+| File | What it does |
+|---|---|
+| `predictor.py` | `EGatePredictor` class: loads the model and class names once at start-up (plus a warm-up call so the first passenger isn't slow), then `preprocess()`, `quality_check()`, `predict()`, `gradcam_overlay()` |
+| `app.py` | Flask routes: `/` (web page), `/predict` (POST image → JSON), `/health` (is the model loaded?), `/stats` (monitoring summary); 10 MB upload limit; logging |
+| `templates/index.html`, `static/style.css`, `static/app.js` | the web page: upload or webcam tab, "Check face" button, colour-coded result, probability bars, Grad-CAM image, quality details. Plain HTML/CSS/JS, no external libraries, so it works offline |
+| `test_app.py` | 10 automated tests with Flask's test client |
+
+### What happens in `/predict`
+1. **Read the image** from the upload (form field `image`) or from the webcam (a base64 data URL in JSON). PIL reads the real format from the bytes, so a wrong extension doesn't matter (the EDA found 1,559 such files). The image stays **in memory** and is never saved to disk.
+2. **Quality check** (calibrated on 800 real test images):
+   - shortest side < 64 px → too small (same rule as the data cleaning)
+   - **sharpness** = variance of the Laplacian (a second-derivative filter that responds to edges; blurry images have few edges, so a low variance) < 30 → too blurry. *Calibration:* threshold 30 rejects only 1.8% of normal test photos but catches 70% of very blurry ones (32 px upscaled). This follows the recommendation from the robustness test (notebook 6.5).
+   - mean brightness < 25 → too dark, > 235 → too bright (no normal test image falls outside these limits)
+3. **Preprocess** exactly like the notebook (`draft → RGB → 128×128 bilinear → uint8`). A test checks the result is **identical** to the notebook's `load_image()`.
+4. **Predict** with `model(x, training=False)`. The response includes `latency_ms`, the time of the model call: 134–165 ms per image on the 2-core development server (the screenshots show the exact values). That's well within an e-gate's time budget, and it'll be faster on your laptop.
+5. **Decision:**
+   - quality failed → **retake** ("Please look at the camera again - image too blurry.")
+   - confidence < 0.70 → **officer** ("Please wait - an officer will assist you."), the threshold from notebook 6.8
+   - class `none` → **proceed** ("Face clear - please proceed.")
+   - otherwise → **action**, with the class-specific instruction ("Please remove your sunglasses.")
+6. **Log** timestamp, source, status, class, confidence, latency, blur and brightness to `app/logs/predictions.csv`. `/stats` summarises it (totals per status and class, officer referral rate, mean confidence, mean latency). This is the starting point for **monitoring**: a rising referral rate or falling confidence would signal data drift (new camera, lighting, new types of obstruction).
+
+### Tests (all 10 pass)
+`/health`, the web page, no image → 400, a non-image file → 400, tiny image → retake, dark image → retake, **preprocessing identical to the notebook**, **120 real test images (20 per class) → 91.7% correct**, webcam JSON + Grad-CAM, `/stats`.
+
+**Bugs found while building, and fixed:**
+- the test runner imported the `app` *folder* instead of `app/app.py`, so the test loads it by file path
+- Flask couldn't find the templates when started from a different folder, so explicit `template_folder`/`static_folder` were added
+- pandas 3 dropped the `label` column in `groupby().apply()`, so `groupby().sample()` is used instead
+- the "result will appear here" placeholder never disappeared because the CSS `display:flex` overrode the HTML `hidden` attribute, so a global `[hidden] {display:none !important}` rule was added (found from the screenshots)
+
+### Screenshots for the report
+| File | Shows |
+|---|---|
+| `figures/app_proceed.png` | clear face → green "Face clear - please proceed" (none 98.0%) |
+| `figures/app_action.png` | mask → amber "Please remove your face mask" (99.8%) + Grad-CAM on the mask |
+| `figures/app_officer.png` | face partly covered by a thumb, model unsure (none 57.7%, hand 24.7%) → red "an officer will assist you" + Grad-CAM |
+| `figures/app_retake.png` | very blurry photo → "Please look at the camera again - image too blurry" |
+| `figures/deployment_architecture.png` | the architecture diagram above |
+
+### Points for the Deployment section of the report
+- **Deployment type:** an on-premise **edge** deployment at each gate (or one server per terminal), rather than a public cloud. Biometric images shouldn't leave the airport network (UK GDPR special-category data), and an edge setup has no internet latency. MobileNetV2 was chosen partly because it's small enough for edge hardware.
+- **Why Flask:** a lightweight Python web framework, so the same TensorFlow code as the notebook runs behind a simple REST API (`/predict` returns JSON). Any client can use it: the gate's own software, a React dashboard, or the web page included here.
+- **Production steps (plan, not built):** run behind a production WSGI server (e.g. `gunicorn`/`waitress`) instead of Flask's development server; package as a Docker container; HTTPS and authentication between gate and server; version the model files; roll out to one gate first (pilot), compare with officers' decisions, then expand.
+- **Human in the loop:** the 0.70 threshold sends uncertain cases to an officer, and Grad-CAM lets the officer see *why* the model decided. The system advises; it never refuses entry by itself.
+- **Privacy:** images processed in memory only and never stored; only metadata is logged.
+- **Monitoring and maintenance:** `/stats` + the log track referral rate, confidence and latency. Collect officer corrections as new labelled data, check fairness across demographic groups, and retrain periodically (the notebook pipeline can be re-run end to end).
+- **Limitations:** single label per image, label noise in the training data, and the model must be re-validated on real e-gate camera images before live use.
