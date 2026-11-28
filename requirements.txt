@@ -9,3 +9,4 @@ pillow
 imagehash
 notebook
 ipykernel
+flask

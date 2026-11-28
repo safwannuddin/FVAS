@@ -16,3 +16,6 @@ models/*.keras
 # OS
 .DS_Store
 Thumbs.db
+
+# app monitoring log (prediction metadata, created when the app runs)
+app/logs/
