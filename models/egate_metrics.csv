@@ -1,0 +1,4 @@
+,gate decision accuracy (clear vs obstructed),false pass rate (obstructed -> opened),false stop rate (clear -> stopped),instruction accuracy (hand = other)
+Baseline CNN,0.866,0.0065,0.2744,0.8045
+MobileNetV2,0.9634,0.0022,0.0745,0.9362
+EfficientNetB0,0.963,0.0043,0.073,0.9339

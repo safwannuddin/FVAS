@@ -1,0 +1,4 @@
+,test accuracy,macro F1,weighted F1,parameters (M),file size (MB),ms per image (CPU)
+Baseline CNN,0.7965,0.6698,0.8347,0.4577,5.5958,59.2665
+MobileNetV2,0.9351,0.8379,0.9428,2.2657,23.0482,69.4334
+EfficientNetB0,0.9317,0.8325,0.9396,4.0573,38.3773,74.6088
