@@ -1,0 +1,21 @@
+# dataset (download from Kaggle, place class folders inside data/)
+data/
+cache/
+
+# python / jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.env
+
+# large model files
+models/*.h5
+models/*.keras
+!models/best_model.keras
+
+# OS
+.DS_Store
+Thumbs.db
+
+# app monitoring log (prediction metadata, created when the app runs)
+app/logs/

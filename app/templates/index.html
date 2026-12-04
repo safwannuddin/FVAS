@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FVAS · E-gate face check</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">FVAS</span>
+      <span class="subtitle">Facial Visibility Assessment System · E-gate face check</span>
+    </div>
+    <span class="model-tag">MobileNetV2 · threshold {{ threshold }}</span>
+  </header>
+
+  <main>
+    <!-- input panel -->
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="upload">Upload photo</button>
+        <button class="tab" data-tab="webcam">Webcam</button>
+      </div>
+
+      <div id="upload-pane" class="pane">
+        <label id="dropzone" class="dropzone">
+          <input type="file" id="file-input" accept="image/*" hidden>
+          <span id="drop-text">Drop a face image here or <u>browse</u></span>
+          <img id="preview" alt="" hidden>
+        </label>
+      </div>
+
+      <div id="webcam-pane" class="pane" hidden>
+        <div class="camera">
+          <video id="video" autoplay playsinline muted></video>
+          <img id="snapshot" alt="" hidden>
+        </div>
+        <div class="row">
+          <button id="start-cam" class="secondary">Start camera</button>
+          <button id="capture" class="secondary" disabled>Capture</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <label class="toggle"><input type="checkbox" id="explain"> Officer view (Grad-CAM)</label>
+        <button id="check" class="primary" disabled>Check face</button>
+      </div>
+      <p class="privacy">Images are processed in memory and never stored. Only the prediction result is logged for monitoring.</p>
+    </section>
+
+    <!-- result panel -->
+    <section class="panel">
+      <div id="result-empty" class="empty">The result will appear here.</div>
+
+      <div id="result" hidden>
+        <div id="banner" class="banner">
+          <div id="banner-status" class="banner-status"></div>
+          <div id="banner-message" class="banner-message"></div>
+        </div>
+
+        <div class="summary">
+          <div><span class="k">Detected</span><span id="r-label" class="v"></span></div>
+          <div><span class="k">Confidence</span><span id="r-conf" class="v"></span></div>
+          <div><span class="k">Time</span><span id="r-latency" class="v"></span></div>
+        </div>
+
+        <h3>Class probabilities</h3>
+        <div id="bars" class="bars">
+          {% for c in classes %}
+          <div class="bar-row" data-class="{{ c }}">
+            <span class="bar-label">{{ c }}</span>
+            <div class="bar-track"><div class="bar-fill"></div></div>
+            <span class="bar-value">0%</span>
+          </div>
+          {% endfor %}
+        </div>
+
+        <div id="gradcam-box" class="gradcam" hidden>
+          <h3>Grad-CAM: where the model looked</h3>
+          <img id="gradcam" alt="Grad-CAM heatmap">
+        </div>
+
+        <details>
+          <summary>Image quality details</summary>
+          <ul id="quality"></ul>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
